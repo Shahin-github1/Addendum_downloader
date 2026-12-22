@@ -52,8 +52,94 @@ class ExcelTracker:
         self.downloaded_files = set()  # (amc_lower, filename_lower)
         self.downloaded_hashes = set()
 
+        # Optional batch buffer for high-speed bulk runs
+        self._batch_mode = False
+        self._pending_rows: List[Dict[str, Any]] = []
+
         self._init_workbook()
         self._load_indices()
+
+    def begin_batch(self):
+        """Buffers record_download() calls in memory until flush() is called."""
+        self._batch_mode = True
+
+    def flush(self) -> int:
+        """Writes all buffered download records to Excel in a single save operation."""
+        if not self._pending_rows:
+            self._batch_mode = False
+            return 0
+        count = self._write_rows_bulk(self._pending_rows)
+        self._pending_rows.clear()
+        self._batch_mode = False
+        return count
+
+    def _write_rows_bulk(self, rows: List[Dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        try:
+            wb = load_workbook(self.tracker_path)
+            if "Downloaded Addendums" not in wb.sheetnames:
+                ws = wb.create_sheet(title="Downloaded Addendums")
+                ws.append(self.HEADERS_ADDENDUMS)
+            else:
+                ws = wb["Downloaded Addendums"]
+
+            _, _, _, thin_border, alt_fill, link_font, default_font = self._get_styles()
+            written = 0
+
+            for rec in rows:
+                row_idx = ws.max_row + 1
+                ws.row_dimensions[row_idx].height = 20
+                sl_no = row_idx - 1
+                pdf_url = rec.get("pdf_url") or ""
+                local_path = rec.get("local_path") or ""
+
+                ws.append([
+                    sl_no,
+                    rec["amc_name"],
+                    rec.get("doc_title") or "Notice cum Addendum",
+                    rec.get("doc_date") or "",
+                    rec["local_filename"],
+                    pdf_url,
+                    local_path,
+                    rec.get("file_size_kb") or 0.0,
+                    rec["download_date"],
+                    rec["now_str"],
+                    rec.get("file_hash") or "",
+                    rec.get("status") or "Downloaded",
+                ])
+
+                is_alt = (sl_no % 2 == 0)
+                for col_idx in range(1, len(self.HEADERS_ADDENDUMS) + 1):
+                    cell = ws.cell(row=row_idx, column=col_idx)
+                    cell.border = thin_border
+                    cell.font = default_font
+                    if is_alt:
+                        cell.fill = alt_fill
+                    if col_idx == 6 and pdf_url and pdf_url.startswith("http"):
+                        cell.font = link_font
+                        cell.hyperlink = pdf_url
+                    if col_idx == 7 and local_path and os.path.exists(local_path):
+                        cell.font = link_font
+                        cell.hyperlink = local_path
+                written += 1
+
+            # Auto-adjust column widths once
+            for col in ws.columns:
+                max_len = 0
+                col_letter = get_column_letter(col[0].column)
+                for cell in col:
+                    v = str(cell.value or "")
+                    if len(v) > max_len:
+                        max_len = len(v)
+                ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 65)
+
+            wb.save(self.tracker_path)
+            wb.close()
+            return written
+        except Exception as e:
+            print(f"[!] Error saving batch to Excel tracker: {e}")
+            return 0
 
     def _get_styles(self):
         header_fill = PatternFill(start_color="1B365D", end_color="1B365D", fill_type="solid")
@@ -164,82 +250,36 @@ class ExcelTracker:
         download_date: str,
         status: str = "Downloaded"
     ) -> bool:
-        """Appends a new download row to the Excel Master Tracker."""
-        try:
-            wb = load_workbook(self.tracker_path)
-            if "Downloaded Addendums" not in wb.sheetnames:
-                ws = wb.create_sheet(title="Downloaded Addendums")
-                ws.append(self.HEADERS_ADDENDUMS)
-            else:
-                ws = wb["Downloaded Addendums"]
+        """Appends a new download row to the Excel Master Tracker (buffered if in batch mode)."""
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        rec = {
+            "amc_id": amc_id,
+            "amc_name": amc_name,
+            "doc_title": doc_title or "Notice cum Addendum",
+            "doc_date": doc_date or "",
+            "pdf_url": pdf_url or "",
+            "file_hash": file_hash or "",
+            "local_filename": local_filename,
+            "local_path": local_path or "",
+            "file_size_kb": file_size_kb if file_size_kb else 0.0,
+            "download_date": download_date,
+            "now_str": now_str,
+            "status": status,
+        }
 
-            row_idx = ws.max_row + 1
-            ws.row_dimensions[row_idx].height = 20
-            sl_no = row_idx - 1
+        # Update in-memory indices immediately so duplicates are caught within the same batch
+        if pdf_url:
+            self.downloaded_urls.add(pdf_url.strip())
+        if amc_name and local_filename:
+            self.downloaded_files.add((amc_name.strip().lower(), local_filename.strip().lower()))
+        if file_hash:
+            self.downloaded_hashes.add(file_hash.strip().lower())
 
-            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-            row_values = [
-                sl_no,
-                amc_name,
-                doc_title or "Notice cum Addendum",
-                doc_date or "",
-                local_filename,
-                pdf_url or "",
-                local_path or "",
-                file_size_kb if file_size_kb else 0.0,
-                download_date,
-                now_str,
-                file_hash or "",
-                status
-            ]
-            ws.append(row_values)
-
-            _, _, _, thin_border, alt_fill, link_font, default_font = self._get_styles()
-            is_alt = (sl_no % 2 == 0)
-
-            for col_idx in range(1, len(self.HEADERS_ADDENDUMS) + 1):
-                cell = ws.cell(row=row_idx, column=col_idx)
-                cell.border = thin_border
-                cell.font = default_font
-                if is_alt:
-                    cell.fill = alt_fill
-
-                # Hyperlink for URL (Column 6)
-                if col_idx == 6 and pdf_url and pdf_url.startswith("http"):
-                    cell.font = link_font
-                    cell.hyperlink = pdf_url
-
-                # Hyperlink for Local File Path (Column 7)
-                if col_idx == 7 and local_path and os.path.exists(local_path):
-                    cell.font = link_font
-                    cell.hyperlink = local_path
-
-            # Auto-adjust column widths
-            for col in ws.columns:
-                max_len = 0
-                col_letter = get_column_letter(col[0].column)
-                for cell in col:
-                    v = str(cell.value or "")
-                    if len(v) > max_len:
-                        max_len = len(v)
-                ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 65)
-
-            wb.save(self.tracker_path)
-            wb.close()
-
-            # Update in-memory sets
-            if pdf_url:
-                self.downloaded_urls.add(pdf_url.strip())
-            if amc_name and local_filename:
-                self.downloaded_files.add((amc_name.strip().lower(), local_filename.strip().lower()))
-            if file_hash:
-                self.downloaded_hashes.add(file_hash.strip().lower())
-
+        if self._batch_mode:
+            self._pending_rows.append(rec)
             return True
-        except Exception as e:
-            print(f"[!] Error recording download to Excel tracker: {e}")
-            return False
+
+        return self._write_rows_bulk([rec]) == 1
 
     def get_downloads_for_date(self, download_date: str) -> List[Dict[str, Any]]:
         """Retrieves all downloads matching download_date (YYYY-MM-DD)."""

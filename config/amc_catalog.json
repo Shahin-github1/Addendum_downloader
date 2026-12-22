@@ -51,7 +51,7 @@
   {
     "id": "bandhan",
     "name": "Bandhan Mutual Fund",
-    "url": "https://bandhanmutual.com/downloads/addendums",
+    "url": "https://bandhanmutual.com/downloads/addendum",
     "enabled": true,
     "priority": 8
   },
@@ -72,7 +72,7 @@
   {
     "id": "canara_robeco",
     "name": "Canara Robeco Mutual Fund",
-    "url": "https://www.canararobeco.com/documents/forms-downloads/notice-cum-addendum/?searchyear=2026-27",
+    "url": "https://www.canararobeco.com/documents/forms-downloads/notice-cum-addendum/?searchyear={current_fy}",
     "enabled": true,
     "priority": 11
   },
@@ -324,7 +324,7 @@
   {
     "id": "uti",
     "name": "UTI Mutual Fund",
-    "url": "https://www.utimf.com/forms-and-downloads/",
+    "url": "https://www.utimf.com/downloads/addenda-financial-year",
     "enabled": true,
     "priority": 47
   },

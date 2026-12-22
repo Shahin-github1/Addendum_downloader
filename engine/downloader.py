@@ -101,66 +101,69 @@ class PDFDownloader:
         amc_name: str,
         doc_title: str,
         day_folder_name: str,
-        max_retries: int = 3
+        max_retries: int = 3,
+        referer: Optional[str] = None,
+        extra_headers: Optional[Dict[str, str]] = None,
+        playwright_context: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Downloads a PDF preserving the original AMC filename, organized by AMC subfolder:
         downloads/{day_folder_name}/{sanitized_amc}/{original_filename}.pdf
+
+        Uses fast requests.Session first, then falls back to Playwright's APIRequestContext
+        (reusing live browser cookies/session headers) if the server rejects plain HTTP.
         """
         sanitized_amc = clean_filename(amc_name)
         target_dir = os.path.join(self.base_download_dir, day_folder_name, sanitized_amc)
         os.makedirs(target_dir, exist_ok=True)
 
         clean_url = self.sanitize_url(pdf_url)
-        headers = {'Referer': clean_url}
+        headers = {'Referer': referer or clean_url}
+        if extra_headers:
+            headers.update(extra_headers)
 
         last_error = None
         for attempt in range(1, max_retries + 1):
             try:
-                resp = self.session.get(clean_url, headers=headers, verify=False, timeout=18)
+                resp = self.session.get(clean_url, headers=headers, verify=False, timeout=25)
                 if resp.status_code != 200:
                     raise ValueError(f"HTTP {resp.status_code}")
 
                 content = resp.content
-                if not content or len(content) < 400:
-                    raise ValueError(f"File too small ({len(content)} bytes), likely an error response.")
-
-                # Enforce strict PDF signature (magic bytes: %PDF-)
-                if b"%PDF-" not in content[:1024]:
-                    snippet = content[:60].decode('utf-8', errors='ignore').replace('\n', ' ')
-                    raise ValueError(f"Server returned non-PDF content (starts with: '{snippet}')")
-
-                # Extract exact original filename from headers or URL
-                orig_fname = self.extract_original_filename(clean_url, resp.headers, doc_title)
-                dest_path = os.path.join(target_dir, orig_fname)
-
-                # Avoid intra-folder collisions if identical filename already exists
-                counter = 1
-                name_root, name_ext = os.path.splitext(orig_fname)
-                while os.path.exists(dest_path):
-                    dest_path = os.path.join(target_dir, f"{name_root}_{counter}{name_ext}")
-                    counter += 1
-
-                # Calculate MD5 hash
-                file_hash = hashlib.md5(content).hexdigest()
-
-                # Write to disk
-                with open(dest_path, "wb") as f:
-                    f.write(content)
-
-                file_size_kb = round(len(content) / 1024.0, 2)
-                return {
-                    "success": True,
-                    "file_path": dest_path,
-                    "file_name": os.path.basename(dest_path),
-                    "file_size_kb": file_size_kb,
-                    "file_hash": file_hash,
-                    "error": None
-                }
-
+                return self._validate_and_save(
+                    content=content,
+                    clean_url=clean_url,
+                    resp_headers=dict(resp.headers),
+                    target_dir=target_dir,
+                    doc_title=doc_title,
+                    method="requests",
+                )
             except Exception as e:
                 last_error = str(e)
-                time.sleep(1.0 * attempt)
+                time.sleep(0.8 * attempt)
+
+        # Fallback: Playwright APIRequestContext (shares browser cookies/TLS fingerprint)
+        if playwright_context is not None:
+            try:
+                pw_resp = playwright_context.request.get(
+                    clean_url,
+                    headers=headers,
+                    timeout=30000,
+                    ignore_https_errors=True,
+                )
+                if pw_resp.status == 200:
+                    content = pw_resp.body()
+                    return self._validate_and_save(
+                        content=content,
+                        clean_url=clean_url,
+                        resp_headers=dict(pw_resp.headers),
+                        target_dir=target_dir,
+                        doc_title=doc_title,
+                        method="playwright_request",
+                    )
+                last_error = f"Playwright HTTP {pw_resp.status} (prev: {last_error})"
+            except Exception as e:
+                last_error = f"Playwright error: {e} (prev: {last_error})"
 
         return {
             "success": False,
@@ -168,6 +171,50 @@ class PDFDownloader:
             "file_name": None,
             "file_size_kb": 0.0,
             "file_hash": None,
+            "method": "failed",
             "error": last_error
+        }
+
+    def _validate_and_save(
+        self,
+        content: bytes,
+        clean_url: str,
+        resp_headers: Dict[str, str],
+        target_dir: str,
+        doc_title: str,
+        method: str,
+    ) -> Dict[str, Any]:
+        if not content or len(content) < 400:
+            raise ValueError(f"File too small ({len(content) if content else 0} bytes), likely an error response.")
+
+        # Enforce strict PDF signature (magic bytes: %PDF-)
+        if b"%PDF-" not in content[:1024]:
+            snippet = content[:60].decode('utf-8', errors='ignore').replace('\n', ' ')
+            raise ValueError(f"Server returned non-PDF content (starts with: '{snippet}')")
+
+        # Extract exact original filename from headers or URL
+        orig_fname = self.extract_original_filename(clean_url, resp_headers, doc_title)
+        dest_path = os.path.join(target_dir, orig_fname)
+
+        # Avoid intra-folder collisions if identical filename already exists
+        counter = 1
+        name_root, name_ext = os.path.splitext(orig_fname)
+        while os.path.exists(dest_path):
+            dest_path = os.path.join(target_dir, f"{name_root}_{counter}{name_ext}")
+            counter += 1
+
+        file_hash = hashlib.md5(content).hexdigest()
+        with open(dest_path, "wb") as f:
+            f.write(content)
+
+        file_size_kb = round(len(content) / 1024.0, 2)
+        return {
+            "success": True,
+            "file_path": dest_path,
+            "file_name": os.path.basename(dest_path),
+            "file_size_kb": file_size_kb,
+            "file_hash": file_hash,
+            "method": method,
+            "error": None
         }
 

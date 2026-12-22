@@ -1,63 +1,105 @@
+"""
+Playwright POM Batch Auditor.
+Audits any range of AMCs (default 1-50) using the Page Object Model framework
+and outputs structured status classification (OK, LEGITIMATE_ZERO,
+BLOCKED_WAF_OR_CAPTCHA, ZERO_NEEDS_REVIEW, ERROR).
+"""
+
 import json
 import os
 import sys
 import time
+import argparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from engine.extractor import AMCExtractor
 
-def run_audit(start_idx=1, end_idx=50):
+
+def run_audit(start_idx: int = 1, end_idx: int = 50, headless: bool = True, amc_filter: str = None, ids: str = None):
     with open("config/amc_catalog.json", "r", encoding="utf-8") as f:
         catalog = json.load(f)
 
-    catalog = catalog[start_idx - 1: end_idx]
-    extractor = AMCExtractor()
+    if ids:
+        id_set = {x.strip().lower() for x in ids.split(",") if x.strip()}
+        selected = [
+            (idx, a) for idx, a in enumerate(catalog, start=1)
+            if a["id"].lower() in id_set
+        ]
+    elif amc_filter:
+        selected = [
+            (idx, a) for idx, a in enumerate(catalog, start=1)
+            if amc_filter.lower() in a["id"].lower() or amc_filter.lower() in a["name"].lower()
+        ]
+    else:
+        selected = [
+            (idx, a) for idx, a in enumerate(catalog, start=1)
+            if start_idx <= idx <= end_idx
+        ]
 
     results = []
-    print("=" * 80)
-    print(f" AUDITING AMCs {start_idx} to {start_idx + len(catalog) - 1} WITH STRICT ADDENDUM FILTER")
-    print("=" * 80)
+    print("=" * 90)
+    print(f" PLAYWRIGHT + POM AUDIT ({len(selected)} AMCs | headless={headless})")
+    print("=" * 90)
 
+    extractor = AMCExtractor(headless=headless, default_timeout_ms=25000)
     try:
-        for idx, amc in enumerate(catalog, start=start_idx):
-            amc_id = amc["id"]
+        for idx, amc in selected:
             name = amc["name"]
-            url = amc["url"]
+            print(f"[{idx:02d}/50] {name[:32]:<32} ...", end=" ", flush=True)
+            res = extractor.extract_result(amc)
+            summary = res.to_summary_dict()
+            summary["idx"] = idx
+            results.append(summary)
 
-            print(f"[{idx:02d}/50] {name[:30]:<30} ...", end=" ", flush=True)
-            t0 = time.time()
-            try:
-                items = extractor.extract_addendums(amc)
-                dur = round(time.time() - t0, 1)
-                count = len(items)
-                if count > 0:
-                    sample = items[0]["doc_title"][:40]
-                    print(f"[OK: {count} Addendums] ({dur}s) -> Sample: '{sample}'")
-                    status = "OK"
-                else:
-                    print(f"[0 Addendums] ({dur}s)")
-                    status = "ZERO"
-                    sample = ""
-                results.append({"idx": idx, "id": amc_id, "name": name, "status": status, "count": count, "sample": sample})
-            except Exception as e:
-                dur = round(time.time() - t0, 1)
-                print(f"[ERROR: {e}] ({dur}s)")
-                results.append({"idx": idx, "id": amc_id, "name": name, "status": "ERROR", "count": 0, "sample": "", "error": str(e)})
-
+            if res.status == "OK":
+                print(
+                    f"[OK: {res.count:4d}] ({res.elapsed_sec:4.1f}s) [{res.method}] "
+                    f"-> '{res.documents[0].doc_title[:36]}'"
+                )
+            elif res.status == "BLOCKED_WAF_OR_CAPTCHA":
+                print(f"[BLOCKED] ({res.elapsed_sec:4.1f}s) -> {res.message}")
+            elif res.status == "LEGITIMATE_ZERO":
+                print(f"[LEGIT_0] ({res.elapsed_sec:4.1f}s) -> {res.message}")
+            elif res.status == "ZERO_NEEDS_REVIEW":
+                print(f"[ZERO   ] ({res.elapsed_sec:4.1f}s) [HTTP {res.http_status}] -> {res.url}")
+            else:
+                print(f"[ERROR  ] ({res.elapsed_sec:4.1f}s) -> {res.error}")
     finally:
         extractor.close()
 
-    report_file = f"data/audit_batch_{start_idx}_{start_idx + len(catalog) - 1}.json"
     os.makedirs("data", exist_ok=True)
+    report_file = (
+        f"data/pw_audit_{amc_filter}.json"
+        if amc_filter
+        else f"data/pw_audit_{start_idx}_{end_idx}.json"
+    )
     with open(report_file, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
-    ok_count = sum(1 for r in results if r["status"] == "OK")
-    print("-" * 80)
-    print(f"Batch {start_idx}-{start_idx + len(catalog) - 1} Result: {ok_count} / {len(catalog)} extracted successfully.")
-    print("=" * 80)
+    ok_c = sum(1 for r in results if r["status"] == "OK")
+    blk_c = sum(1 for r in results if r["status"] == "BLOCKED_WAF_OR_CAPTCHA")
+    leg_c = sum(1 for r in results if r["status"] == "LEGITIMATE_ZERO")
+    zero_c = sum(1 for r in results if r["status"] == "ZERO_NEEDS_REVIEW")
+    err_c = sum(1 for r in results if r["status"] == "ERROR")
+    total_docs = sum(r["count"] for r in results)
 
-if __name__ == '__main__':
-    start = int(sys.argv[1]) if len(sys.argv) > 1 else 1
-    end = int(sys.argv[2]) if len(sys.argv) > 2 else 50
-    run_audit(start, end)
+    print("-" * 90)
+    print(f"SUMMARY ({len(results)} AMCs) -> Report saved: {report_file}")
+    print(f"  OK                    : {ok_c}")
+    print(f"  BLOCKED_WAF_OR_CAPTCHA: {blk_c}")
+    print(f"  LEGITIMATE_ZERO       : {leg_c}")
+    print(f"  ZERO_NEEDS_REVIEW     : {zero_c}")
+    print(f"  ERROR                 : {err_c}")
+    print(f"  Total Docs Discovered : {total_docs}")
+    print("=" * 90)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Playwright POM AMC Auditor")
+    parser.add_argument("start", nargs="?", type=int, default=1)
+    parser.add_argument("end", nargs="?", type=int, default=50)
+    parser.add_argument("--amc", type=str, default=None)
+    parser.add_argument("--ids", type=str, default=None, help="Comma-separated AMC IDs")
+    parser.add_argument("--headed", action="store_true")
+    args = parser.parse_args()
+    run_audit(start_idx=args.start, end_idx=args.end, headless=not args.headed, amc_filter=args.amc, ids=args.ids)

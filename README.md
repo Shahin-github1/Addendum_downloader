@@ -1,98 +1,95 @@
-# Automated Indian AMC Addendum Downloader
+# Automated Indian AMC Addendum Downloader (Playwright + Page Object Model)
 
-A dependable, production-grade automation system designed to download and track daily Addendums, Notices, and Statutory Disclosures across **50 Indian Asset Management Companies (AMCs)**.
+A dependable, production-grade automation system built with **Playwright** and the **Page Object Model (POM)** to download, filter, and track daily Addendums, Notices-cum-Addenda, and Statutory Disclosures across **50 Indian Asset Management Companies (AMCs)**.
+
+**Verified Coverage (Dec 2026 audit): `48 / 50` AMCs (96%) extracting `8,274+` authentic addendums.**
 
 ---
 
 ## 📚 Complete System Documentation
 
 For detailed technical architectures and enterprise operational guides, please refer to:
-* 🛠️ **[Developer & Technical Manual](file:///c:/Users/Shahin%20Chakraborty/Desktop/adendum_download/DEVELOPER_MANUAL.md)**: Full codebase explanation, architectural rationale, code walkthrough, and new machine setup guide.
-* 🏢 **[Office & Enterprise System Documentation](file:///c:/Users/Shahin%20Chakraborty/Desktop/adendum_download/OFFICE_SYSTEM_DOCUMENTATION.md)**: Comprehensive business documentation, technology justifications, statutory disclosure catalogs across all 50 AMCs, and standard operating procedures (SOP).
+* 🛠️ **[Developer & Technical Manual](DEVELOPER_MANUAL.md)**: Full Playwright + POM architecture, per-AMC page object classes, stopping logic engine, and setup guide.
+* 🏢 **[Office & Enterprise System Documentation](OFFICE_SYSTEM_DOCUMENTATION.md)**: Business documentation, technology justifications, statutory disclosure catalog across all 50 AMCs, and SOP.
 
 ---
 
 ## 🌟 Key Features
 
-1. **Excel Master Tracker (`data/addendum_master_tracker.xlsx`)**:
-   * Replaces complex databases with a clean, visual Microsoft Excel master ledger.
-   * Tracks every downloaded document across all AMCs with publication dates, file sizes, MD5 hashes, and direct clickable links to open the local PDF.
-   * Zero IT setup or database permissions required; fully transparent and shareable.
-2. **Preserves 100% Original Server File Names**:
-   * Keeps the exact initial file name from the AMC's server (e.g. `Notice_15072026.pdf`, `2026_Notice_Ad_07.pdf`) rather than arbitrary renaming.
-   * Organized into clean per-AMC subfolders to eliminate any name collisions across AMCs:
-     ```
-     downloads/
-     └── 10th September 2026/
-         ├── Addendum_Summary_10th_September_2026.xlsx
-         ├── SBI Mutual Fund/
-         │   └── Notice_15072026.pdf
-         ├── Sundaram Mutual Fund/
-         │   └── 2026_Notice_Ad_07.pdf
-         └── Motilal Oswal Mutual Fund/
-             └── Notice_cum_addendum_12.pdf
-     ```
-3. **Configurable Date Range Filtering (`--from-date`)**:
-   * Set a cutoff date (e.g. `--from-date 2026-07-01`) so the system only downloads addenda published on or after that date, skipping older historical files.
-4. **Historical Archive Importer (`import_existing.py`)**:
-   * Easily ingest months of previously downloaded files from any folder into the Excel tracker so the downloader recognizes them and never downloads duplicates.
-5. **Automated Daily Excel Summary Report**:
-   * Generates a standalone Excel summary report (`Addendum_Summary_<Date>.xlsx`) in each day's folder with formatted tables and clickable URLs.
-6. **Resilient Multi-Tier Extraction**:
-   * **Direct APIs & CMS AJAX**: Ultra-fast endpoints for high-volume AMCs (SBI, Sundaram, Trust, Union).
-   * **Tier 1 (Fast HTTP)**: Handles ~75% of AMCs in sub-seconds via `requests` session pooling.
-   * **Tier 2 (Headless Browser)**: Automated fallback for dynamic JavaScript SPAs (React/Angular).
-7. **Dynamic Indian Financial Year Engine**:
-   * Automatically computes the active Financial Year (`2026-27`, `2027-28`, etc.) based on today's date so year-based queries never expire.
+1. **Playwright + Page Object Model (POM) Architecture (`engine/pages/`)**:
+   * `BaseAMCPage`: reusable navigation, disclaimer/modal dismissal, accordion expansion, network/DOM extraction, strict noise filtering, and read-only WAF/CAPTCHA detection.
+   * Specialized **API & Hybrid Page Objects** (`api_pages.py`): SBI (`MM/DD/YYYY` CMS AJAX), Sundaram, Trust, Union, Choice, PGIM India, AlphaGrep, WhiteOak, UTI, Edelweiss, and HDFC.
+   * Specialized **Interactive SPA Page Objects** (`interactive_pages.py`): Wealth Company, 360 ONE, Axis, ICICI Prudential, ITI, Bandhan, and Taurus.
+   * Automatic browser cookie fallback in `engine/downloader.py` (Playwright `APIRequestContext`) plus strict `%PDF-` magic-byte validation.
+2. **Multi-Mode First-Run Stopping Logic (`engine/stopping_policy.py`)**:
+   * Always sorts documents **Latest -> Oldest** before applying any stopping rule so newer addendums are never skipped.
+   * **Default safe mode**: `--stop-mode last_30_days` prevents accidental multi-thousand-PDF historical dumps on the first run.
+   * Composable safeguards: `--stop-mode {last_30_days,current_fy,from_date,all}`, `--days N`, `--from-date YYYY-MM-DD`, `--max-per-amc N`, `--strict-date`, and `--stop-after-existing K`.
+3. **Excel Master Tracker (`data/addendum_master_tracker.xlsx`)**:
+   * Visual Microsoft Excel ledger with batch-buffered saves (fast for large runs), clickable local/remote hyperlinks, and O(1) in-memory deduplication.
+4. **Preserves 100% Original Server File Names**:
+   * Saves exact raw filenames into per-AMC subfolders (`downloads/<Day Folder>/<AMC Name>/<original_filename>.pdf`) to avoid collisions without renaming.
+5. **Historical Archive Importer (`import_existing.py`)**:
+   * One-time scan of existing downloaded PDFs into `data/addendum_master_tracker.xlsx` to skip previously archived files.
+6. **Dynamic Indian Financial Year Engine**:
+   * Automatically resolves `{current_fy}`, `{current_fy_long}`, and `{current_year}` across catalog URLs and API queries.
 
 ---
 
 ## 🚀 How to Run
 
-### Option 1: One-Click Runner (Easiest)
-Simply double-click:
-```text
-run_daily_downloader.bat
+### Setup (New Machine)
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium
 ```
 
-### Option 2: Command Line (Python)
-Run all AMCs (Normal Live Mode):
+### Option 1: Safe Default Run (Last 30 Days, Latest -> Oldest)
 ```bash
 python main.py
 ```
 
-Run with Date Filter (e.g. July 1st, 2026 onwards):
+### Option 2: Stopping Logic Examples
 ```bash
-python main.py --from-date 2026-07-01
+# Current Indian Financial Year (from April 1)
+python main.py --stop-mode current_fy
+
+# Rolling custom window (e.g., last 7 days)
+python main.py --days 7
+
+# Explicit cutoff date + strict undated skipping
+python main.py --from-date 2026-12-01 --strict-date
+
+# Cap newest downloads per AMC on the first cycle
+python main.py --stop-mode current_fy --max-per-amc 10
+
+# Full historical dump (explicit opt-in)
+python main.py --stop-mode all
+
+# Single AMC preview / visible browser debugging
+python main.py --amc axis --dry-run
+python main.py --amc kotak --headed
 ```
 
-Run for a specific AMC:
+### Option 3: Audit All 50 AMCs
 ```bash
-python main.py --amc sbi
-python main.py --amc sundaram
-python main.py --amc "motilal oswal"
+python engine/batch_auditor.py 1 50
 ```
 
-Preview without downloading (Dry Run):
-```bash
-python main.py --dry-run --limit 5
-```
-
-### Option 3: Ingest Existing Past Downloads (One-Time Setup)
-If you already have a folder of previously downloaded addenda and want to register them into the Excel tracker to prevent re-downloading:
+### Option 4: Ingest Existing Past Downloads (One-Time Setup)
 ```bash
 python import_existing.py --folder "C:\path\to\your\previous_downloads"
 ```
 
-### Option 4: Standalone Windows Executable (.exe)
-Located in:
+### Option 5: One-Click Runner / Executable
 ```text
+run_daily_downloader.bat
 dist\AMC_Addendum_Downloader\AMC_Addendum_Downloader.exe
 ```
-To rebuild the executable at any time, run:
-```bash
-build_exe.bat
-```
+
+### Current Known Exceptions (2 / 50)
+* **Kotak Mahindra Mutual Fund (#26)**: Redirects to `validate.perfdrive.com` (Radware/Perfdrive hCaptcha). Not bypassed; run `--amc kotak --headed` for manual browser access.
+* **Mahindra Manulife Mutual Fund (#28)**: `/downloads` and `/msif/downloads` currently render only the header/footer shell with encrypted API payloads.
 
 ---
 

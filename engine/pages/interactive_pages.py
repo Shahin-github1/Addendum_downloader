@@ -227,6 +227,7 @@ class AxisMutualFundPage(BaseAMCPage):
                         pdf_url=url,
                         source_page_url=self.target_url,
                         discovery_method="api",
+                        source_section="6. Addendums & Notices",
                     )
                 )
                 seen.add(url)
@@ -257,6 +258,7 @@ class AxisMutualFundPage(BaseAMCPage):
                                     pdf_url=url,
                                     source_page_url=self.target_url,
                                     discovery_method="api",
+                                    source_section="6. Addendums & Notices",
                                 )
                             )
                             seen.add(url)
@@ -359,6 +361,7 @@ class ICICIPrudentialPage(BaseAMCPage):
                         pdf_url=full_url,
                         source_page_url=self.target_url,
                         discovery_method="network",
+                        source_section="Notices and Addendums",
                     )
                 )
                 seen.add(full_url)
@@ -437,6 +440,7 @@ class ITIMutualFundPage(BaseAMCPage):
                                 pdf_url=full_url,
                                 source_page_url=page.url,
                                 discovery_method="click_intercept",
+                                source_section="Notices and addendum",
                             )
                         )
                         seen.add(full_url)
@@ -447,9 +451,12 @@ class ITIMutualFundPage(BaseAMCPage):
 
 
 class BandhanMutualFundPage(BaseAMCPage):
-    """Bandhan Mutual Fund — Uses /downloads/addendum (singular) and extracts GCS filepath from download-doc."""
+    """Bandhan Mutual Fund — Extracts from /downloads/addendum and /downloads/notices (toggleable via config/amc_filters.json)."""
 
-    ADDENDUM_URL = "https://bandhanmutual.com/downloads/addendum"
+    SECTIONS = [
+        ("addendum", "https://bandhanmutual.com/downloads/addendum"),
+        ("notices", "https://bandhanmutual.com/downloads/notices"),
+    ]
 
     def _extract_impl(self, from_date: Optional[datetime.date] = None) -> List[AddendumDocument]:
         page = self.open_page()
@@ -463,40 +470,44 @@ class BandhanMutualFundPage(BaseAMCPage):
                     captured_files.append(qs["filepath"][0])
 
         page.on("response", on_response)
-        self.navigate(self.ADDENDUM_URL, settle_ms=4000)
-        self.dismiss_common_modals()
-
         extracted: List[AddendumDocument] = []
         seen: Set[str] = set()
 
-        rows = page.locator("div.flex.items-center.px-2.py-3.border-b")
-        count = rows.count()
-        for i in range(count):
-            row = rows.nth(i)
-            try:
-                title = (row.inner_text(timeout=1000) or "").replace("\n", " ").strip()
-                if any(np in title.lower() for np in self.NOISE_PATTERNS):
-                    continue
-                captured_files.clear()
-                trigger = row.locator("div.hover\\:cursor-pointer, button, svg").first
-                trigger.click(timeout=2500)
-                page.wait_for_timeout(1000)
-                for fp in list(captured_files):
-                    if ".pdf" in fp.lower() and fp not in seen:
-                        extracted.append(
-                            AddendumDocument(
-                                amc_id=self.amc_id,
-                                amc_name=self.amc_name,
-                                doc_title=title[:180] or "Notice cum Addendum",
-                                doc_date=extract_date_string(title) or extract_date_string(fp),
-                                pdf_url=fp,
-                                source_page_url=self.ADDENDUM_URL,
-                                discovery_method="click_intercept",
-                            )
-                        )
-                        seen.add(fp)
-            except Exception:
+        for section_name, section_url in self.SECTIONS:
+            if not self.filter_rule.is_section_enabled(section_name):
                 continue
+            self.navigate(section_url, settle_ms=4000)
+            self.dismiss_common_modals()
+
+            rows = page.locator("div.flex.items-center.px-2.py-3.border-b")
+            count = rows.count()
+            for i in range(count):
+                row = rows.nth(i)
+                try:
+                    title = (row.inner_text(timeout=1000) or "").replace("\n", " ").strip()
+                    if any(np in title.lower() for np in self.NOISE_PATTERNS):
+                        continue
+                    captured_files.clear()
+                    trigger = row.locator("div.hover\\:cursor-pointer, button, svg").first
+                    trigger.click(timeout=2500)
+                    page.wait_for_timeout(900)
+                    for fp in list(captured_files):
+                        if ".pdf" in fp.lower() and fp not in seen:
+                            extracted.append(
+                                AddendumDocument(
+                                    amc_id=self.amc_id,
+                                    amc_name=self.amc_name,
+                                    doc_title=title[:180] or "Notice cum Addendum",
+                                    doc_date=extract_date_string(title) or extract_date_string(fp),
+                                    pdf_url=fp,
+                                    source_page_url=section_url,
+                                    discovery_method="click_intercept",
+                                    source_section=section_name,
+                                )
+                            )
+                            seen.add(fp)
+                except Exception:
+                    continue
 
         return extracted
 

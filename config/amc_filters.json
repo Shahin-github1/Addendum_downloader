@@ -1,0 +1,114 @@
+{
+  "_instructions": "Per-AMC tab, section, and document-type filter rules. Both Addendums and Notices are ENABLED by default across all AMCs. To turn off a specific tab or declaration type for an AMC, move that section name into 'disabled_sections', set 'include_notices': false, or add phrases to 'exclude_title_keywords'. No code changes required.",
+  "defaults": {
+    "include_addendums": true,
+    "include_notices": true,
+    "include_corrigendums": true,
+    "exclude_title_keywords": [],
+    "exclude_url_keywords": []
+  },
+  "amcs": {
+    "sbi": {
+      "enabled_sections": ["Scheme Information", "General Info"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Available sections: 'Scheme Information', 'General Info'. Move 'General Info' to disabled_sections to skip non-scheme notices."
+    },
+    "sundaram": {
+      "enabled_sections": ["Addenda", "NoticeAd"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Available sections: 'Addenda', 'NoticeAd'. Move 'NoticeAd' to disabled_sections to download only Addenda."
+    },
+    "trust": {
+      "enabled_sections": ["addendum"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Available slugs: 'addendum'. Add additional slugs or exclude_title_keywords as needed."
+    },
+    "icici_pru": {
+      "enabled_sections": ["Notices and Addendums"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "To ignore standalone IDCW notices, add 'IDCW Notice' to exclude_title_keywords or set include_notices to false."
+    },
+    "pgim_india": {
+      "enabled_sections": ["Addenda & Notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "To skip IDCW declarations, add 'Declaration of IDCW' to exclude_title_keywords."
+    },
+    "bandhan": {
+      "enabled_sections": ["addendum", "notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Available sections: 'addendum' (/downloads/addendum), 'notices' (/downloads/notices). Move 'notices' to disabled_sections to skip the Notices tab."
+    },
+    "choice": {
+      "enabled_sections": ["Notices & Addendums"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Uses official document-master-list tree node 'Notices & Addendums'."
+    },
+    "axis": {
+      "enabled_sections": ["6. Addendums & Notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "To exclude IDCW declarations, add 'Declaration of IDCW' to exclude_title_keywords."
+    },
+    "alphagrep": {
+      "enabled_sections": ["addendum_notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Available Strapi tab slugs include: addendum_notices, other_disclosures."
+    },
+    "whiteoak": {
+      "enabled_sections": ["notice_and_addendums"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Strapi category slug: 'notice_and_addendums'."
+    },
+    "iti": {
+      "enabled_sections": ["Notices and addendum"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Uses tab #tab-7 ('Notices and addendum')."
+    },
+    "360_one": {
+      "enabled_sections": ["Notice Addendum to SID SAI and KIM"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Filters out fortnightly/monthly portfolio disclosures automatically."
+    },
+    "unifi": {
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": ["MF Utility"],
+      "note": "Example exclusion: skips generic 'MF Utility' links if not needed."
+    }
+  }
+}

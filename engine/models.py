@@ -45,6 +45,8 @@ class AddendumDocument:
     discovery_method: str = "dom"  # api, dom, network, click_intercept, download_event
     suggested_filename: str = ""
     extra_headers: Dict[str, str] = field(default_factory=dict)
+    source_section: str = ""       # Exact tab/feed/section name (e.g. "Addenda", "NoticeAd", "General Info")
+    doc_category: str = ""         # Classified type: "Notice-cum-Addendum", "Addendum", "Notice", "Corrigendum"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

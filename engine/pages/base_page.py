@@ -14,6 +14,7 @@ from typing import List, Dict, Any, Optional, Tuple, Set
 from playwright.sync_api import Page, BrowserContext, Response, TimeoutError as PlaywrightTimeoutError
 
 from ..models import AMCConfig, AddendumDocument, ExtractionResult
+from ..filter_config import AMCFilterRule, classify_document_category
 from ..date_utils import (
     format_url_placeholders,
     extract_date_string,
@@ -102,9 +103,15 @@ class BaseAMCPage:
         "a:has-text('Accept All')",
     )
 
-    def __init__(self, context: BrowserContext, config: AMCConfig):
+    def __init__(
+        self,
+        context: BrowserContext,
+        config: AMCConfig,
+        filter_rule: Optional[AMCFilterRule] = None,
+    ):
         self.context = context
         self.config = config
+        self.filter_rule = filter_rule or AMCFilterRule()
         self.amc_id = config.id
         self.amc_name = config.name
         self.target_url = format_url_placeholders(config.url)
@@ -112,6 +119,7 @@ class BaseAMCPage:
         self.last_http_status: Optional[int] = None
         self.final_url: str = self.target_url
         self._captured_json_urls: List[str] = []
+        self.filtered_by_config_count: int = 0
 
     # ------------------------------------------------------------------
     # Public Entry Point
@@ -125,6 +133,19 @@ class BaseAMCPage:
         try:
             docs = self._extract_impl(from_date=from_date)
             docs = self._deduplicate_docs(docs)
+            # Apply per-AMC configurable tab/section/category/keyword filter rules
+            kept_docs: List[AddendumDocument] = []
+            filtered_out = 0
+            for d in docs:
+                if not d.doc_category:
+                    d.doc_category = classify_document_category(d.doc_title, d.pdf_url)
+                keep, _ = self.filter_rule.evaluate_document(d)
+                if keep:
+                    kept_docs.append(d)
+                else:
+                    filtered_out += 1
+            self.filtered_by_config_count = filtered_out
+            docs = kept_docs
             elapsed = time.time() - t0
 
             if docs:
@@ -451,6 +472,7 @@ class BaseAMCPage:
                     source_page_url=base_url,
                     discovery_method="dom",
                     suggested_filename=dl_attr,
+                    doc_category=classify_document_category(doc_title, unquoted_href),
                 )
             )
             seen.add(full_url)

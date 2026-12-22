@@ -36,6 +36,8 @@ class SBIMutualFundPage(BaseAMCPage):
         seen: Set[str] = set()
 
         for addendum_type in ("Scheme Information", "General Info"):
+            if not self.filter_rule.is_section_enabled(addendum_type):
+                continue
             payload = {
                 "AddendumType": addendum_type,
                 "FromDate": start_dt.strftime("%m/%d/%Y"),
@@ -84,6 +86,7 @@ class SBIMutualFundPage(BaseAMCPage):
                                 pdf_url=full_url,
                                 source_page_url=self.REFERER,
                                 discovery_method="api",
+                                source_section=addendum_type,
                             )
                         )
                         seen.add(full_url)
@@ -110,6 +113,8 @@ class SundaramMutualFundPage(BaseAMCPage):
 
         for yr in years:
             for cat in ("Addenda", "NoticeAd"):
+                if not self.filter_rule.is_section_enabled(cat):
+                    continue
                 feed_url = f"{self.BASE_ORIGIN}/Upload/JSON/Addenda/{yr}_{cat}.json"
                 try:
                     resp = self.context.request.get(feed_url, timeout=15000)
@@ -135,6 +140,7 @@ class SundaramMutualFundPage(BaseAMCPage):
                                 pdf_url=full_url,
                                 source_page_url=self.target_url,
                                 discovery_method="api",
+                                source_section=cat,
                             )
                         )
                         seen.add(full_url)
@@ -189,6 +195,7 @@ class TrustMutualFundPage(BaseAMCPage):
                             pdf_url=fileurl,
                             source_page_url=self.target_url,
                             discovery_method="api",
+                            source_section="addendum",
                         )
                     )
         except Exception:
@@ -294,6 +301,7 @@ class ChoiceMutualFundPage(BaseAMCPage):
                                             source_page_url=self.target_url,
                                             discovery_method="api",
                                             suggested_filename=doc_name,
+                                            source_section="Notices & Addendums",
                                         )
                                     )
                                     seen.add(url)
@@ -347,6 +355,7 @@ class PGIMIndiaPage(BaseAMCPage):
                                 pdf_url=pdf_url,
                                 source_page_url=self.target_url,
                                 discovery_method="api",
+                                source_section="Addenda & Notices",
                             )
                         )
                         seen.add(pdf_url)
@@ -408,6 +417,7 @@ class AlphaGrepPage(BaseAMCPage):
                                     source_page_url=self.target_url,
                                     discovery_method="api",
                                     suggested_filename=(fa.get("name") or "").strip(),
+                                    source_section="addendum_notices",
                                 )
                             )
                             seen.add(full_url)
@@ -475,6 +485,7 @@ class WhiteOakPage(BaseAMCPage):
                             source_page_url=self.target_url,
                             discovery_method="api",
                             suggested_filename=(m_attrs.get("name") or "").strip(),
+                            source_section="notice_and_addendums",
                         )
                     )
                     seen.add(pdf_url)

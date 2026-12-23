@@ -390,9 +390,21 @@ class BaseAMCPage:
                         const aria = (a.getAttribute('aria-label') || '').trim();
                         const dl = (a.getAttribute('download') || '').trim();
                         const row = a.closest('tr, li, [role="row"], article, .card, .accordion-item, .download-item, .document-item, .list-item');
-                        const rowText = row ? (row.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 400) : '';
+                        let rowText = '';
+                        if (row) {
+                            const rowPdfCount = row.querySelectorAll('a[href*=".pdf" i]').length;
+                            if (rowPdfCount <= 2) {
+                                rowText = (row.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 400);
+                            }
+                        }
                         const parent = a.parentElement;
-                        const parentText = parent ? (parent.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300) : '';
+                        let parentText = '';
+                        if (parent) {
+                            const parentPdfCount = parent.querySelectorAll('a[href*=".pdf" i]').length;
+                            if (parentPdfCount <= 2) {
+                                parentText = (parent.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300);
+                            }
+                        }
                         results.push({ href, text, title, aria, dl, rowText, parentText });
                     }
                     return results;
@@ -454,12 +466,13 @@ class BaseAMCPage:
                     continue
 
             doc_title = self.determine_title(link_text, title_attr or aria_label, row_text, href)
-            # Prefer row/parent date over filename date for better accuracy
+            # Extract date from MOST SPECIFIC source first so shared containers never bleed dates across items
             doc_date = (
-                extract_date_string(row_text)
-                or extract_date_string(parent_text)
-                or extract_date_string(link_text)
+                extract_date_string(link_text)
                 or extract_date_string(unquoted_href)
+                or extract_date_string(title_attr)
+                or extract_date_string(parent_text)
+                or extract_date_string(row_text)
             )
 
             extracted.append(

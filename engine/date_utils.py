@@ -76,8 +76,10 @@ def parse_flexible_date(date_str: str) -> Optional[datetime.date]:
     if s.lower() in {"unknown", "n/a", "na", "-", "none", "null"}:
         return None
 
+    # Replace underscores with spaces so regex word boundaries match dates like "BI_4th Dec 2026"
+    s_clean = s.replace("_", " ")
     # Strip ordinal suffixes (1st, 2nd, 3rd, 4th ... 31st)
-    s_clean = re.sub(r'(\d{1,2})(?:st|nd|rd|th)\b', r'\1', s, flags=re.I)
+    s_clean = re.sub(r'(\d{1,2})(?:st|nd|rd|th)\b', r'\1', s_clean, flags=re.I)
     # Strip trailing time component like "T00:00:00" or " 14:30:00"
     s_no_time = re.sub(r'[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?Z?$', '', s_clean).strip()
     # Normalize slashes and dots to hyphens
@@ -103,7 +105,6 @@ def parse_flexible_date(date_str: str) -> Optional[datetime.date]:
         "%d-%B-%y",
         "%d %b %y",
         "%d %B %y",
-        "%m-%d-%Y",
     ]
 
     for pat in candidate_patterns:
@@ -160,12 +161,15 @@ def parse_flexible_date(date_str: str) -> Optional[datetime.date]:
 
 def extract_date_string(text: str) -> str:
     """
-    Extracts and normalizes a date string from text into 'DD-Mon-YYYY'.
-    Returns empty string '' when no valid date is found (never fabricates today's date).
+    Extracts and normalizes a publication date string from text into 'DD-Mon-YYYY'.
+    Returns empty string '' when no valid date is found (never fabricates today's date
+    and rejects implausible future dates > 7 days ahead).
     """
     parsed = parse_flexible_date(text)
     if parsed:
-        return parsed.strftime("%d-%b-%Y")
+        max_pub_date = datetime.date.today() + datetime.timedelta(days=7)
+        if parsed <= max_pub_date:
+            return parsed.strftime("%d-%b-%Y")
     return ""
 
 

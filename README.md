@@ -22,9 +22,9 @@ For detailed technical architectures and enterprise operational guides, please r
    * Specialized **Interactive SPA Page Objects** (`interactive_pages.py`): Wealth Company, 360 ONE, Axis, ICICI Prudential, ITI, Bandhan, and Taurus.
    * Automatic browser cookie fallback in `engine/downloader.py` (Playwright `APIRequestContext`) plus strict `%PDF-` magic-byte validation.
 2. **Multi-Mode First-Run Stopping Logic (`engine/stopping_policy.py`)**:
-   * Always sorts documents **Latest -> Oldest** before applying any stopping rule so newer addendums are never skipped.
-   * **Default safe mode**: `--stop-mode last_30_days` prevents accidental multi-thousand-PDF historical dumps on the first run.
-   * Composable safeguards: `--stop-mode {last_30_days,current_fy,from_date,all}`, `--days N`, `--from-date YYYY-MM-DD`, `--max-per-amc N`, `--strict-date`, and `--stop-after-existing K`.
+   * Always orders documents **Latest -> Oldest** before applying any stopping rule — including automatic reversal of oldest-first sites (`ascending`) and grouped-by-year ascending sites (`ascending_groups`, e.g., Zerodha `2023-24` → `2026-27`).
+   * **Default safe mode**: `--stop-mode count` (`--max-per-amc 30`) caps each AMC at the **30 newest PDFs** with no date cutoff, so websites that omit dates never skip recent addendums.
+   * Optional overrides: `--stop-mode {count,last_30_days,current_fy,from_date,all}`, `--days N`, `--from-date YYYY-MM-DD`, `--max-per-amc N`, `--strict-date`, and `--stop-after-existing K`.
 3. **Excel Master Tracker (`data/addendum_master_tracker.xlsx`)**:
    * Visual Microsoft Excel ledger with batch-buffered saves (fast for large runs), clickable local/remote hyperlinks, and O(1) in-memory deduplication.
 4. **Preserves 100% Original Server File Names**:

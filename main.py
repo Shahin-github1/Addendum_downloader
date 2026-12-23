@@ -22,6 +22,7 @@ from engine.stopping_policy import (
     VALID_STOP_MODES,
     ACTION_SKIP_OLDER,
     ACTION_SKIP_UNDATED,
+    detect_order_direction,
     sort_documents_newest_first,
 )
 
@@ -95,7 +96,7 @@ def import_folder_into_tracker(folder_path: str):
 def run_daily_download(
     amc_filter: str = None,
     limit: int = None,
-    stop_mode: str = "last_30_days",
+    stop_mode: str = "count",
     from_date_str: str = None,
     days: int = None,
     max_per_amc: int = None,
@@ -193,7 +194,8 @@ def run_daily_download(
                 review_amcs.append((amc_name, result.message))
                 continue
 
-            # Always process from LATEST -> OLDEST so newest addendums are never skipped
+            # Always process from LATEST -> OLDEST (auto-flips oldest-first websites!)
+            raw_order = detect_order_direction(result.documents)
             ordered_docs = sort_documents_newest_first(result.documents)
 
             stats["amcs_ok"] += 1
@@ -284,6 +286,8 @@ def run_daily_download(
                 tracker.flush()
 
             extras = []
+            if raw_order in ("ascending", "ascending_groups"):
+                extras.append(f"auto-reordered {raw_order} site")
             if older_for_amc:
                 extras.append(f"{older_for_amc} older skipped")
             if undated_for_amc:
@@ -373,13 +377,13 @@ if __name__ == '__main__':
     parser.add_argument(
         "--stop-mode",
         type=str,
-        default="last_30_days",
+        default="count",
         choices=VALID_STOP_MODES,
-        help="Stopping policy (default: last_30_days). Options: last_30_days, current_fy, from_date, all",
+        help="Stopping policy (default: count = 30 newest PDFs per AMC). Options: count, last_30_days, current_fy, from_date, all",
     )
     parser.add_argument("--days", type=int, default=None, help="Rolling N-day window (e.g. --days 7 or --days 90)")
     parser.add_argument("--from-date", type=str, default=None, help="Explicit cutoff date (YYYY-MM-DD or DD-MM-YYYY)")
-    parser.add_argument("--max-per-amc", type=int, default=None, help="Max newest PDFs to download per AMC per run")
+    parser.add_argument("--max-per-amc", type=int, default=None, help="Max newest PDFs to download per AMC per run (default: 30 in count mode)")
     parser.add_argument(
         "--strict-date",
         action="store_true",

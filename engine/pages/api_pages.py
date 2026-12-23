@@ -207,50 +207,64 @@ class TrustMutualFundPage(BaseAMCPage):
 
 
 class UnionMutualFundPage(BaseAMCPage):
-    """Union Mutual Fund — Direct OData REST API endpoint."""
+    """Union Mutual Fund — Direct OData REST API ordered newest-first by PublicationDate."""
 
-    API_URL = "https://www.unionmf.com/api/downloads/documents"
     BASE_ORIGIN = "https://www.unionmf.com"
+    API_QUERIES = (
+        "https://www.unionmf.com/api/downloads/documents"
+        "?$filter=contains(tolower(Title),'addend')%20or%20contains(tolower(Title),'corrigend')%20or%20contains(tolower(Title),'amendment%20to%20sai')"
+        "&$orderby=PublicationDate%20desc&$top=150",
+        "https://www.unionmf.com/api/downloads/documents"
+        "?$filter=contains(tolower(Title),'notice')"
+        "&$orderby=PublicationDate%20desc&$top=100",
+    )
 
     def _extract_impl(self, from_date: Optional[datetime.date] = None) -> List[AddendumDocument]:
         extracted: List[AddendumDocument] = []
         seen: Set[str] = set()
-        try:
-            resp = self.context.request.get(
-                self.API_URL,
-                headers={"Referer": "https://www.unionmf.com/about-us/downloads"},
-                timeout=20000,
-            )
-            self.last_http_status = resp.status
-            if resp.status == 200:
+        for q_url in self.API_QUERIES:
+            try:
+                resp = requests.get(
+                    q_url,
+                    headers={
+                        "User-Agent": DEFAULT_USER_AGENT,
+                        "Referer": "https://www.unionmf.com/about-us/downloads",
+                    },
+                    verify=False,
+                    timeout=20,
+                )
+                self.last_http_status = resp.status_code
+                if resp.status_code != 200:
+                    continue
                 for doc in resp.json().get("value", []):
                     t = (doc.get("Title") or "").strip()
                     u = (doc.get("Url") or "").strip()
+                    pub = (doc.get("PublicationDate") or doc.get("Yearfilter") or "").strip()
                     if not u or not t:
                         continue
                     full_url = urllib.parse.urljoin(self.BASE_ORIGIN, u)
                     if full_url in seen:
                         continue
-                    combined = f"{t} {u}".lower()
-                    if any(k in combined for k in ("addend", "notice", "amendment to sai", "corrigendum")):
-                        if any(np in t.lower() for np in ("portfolio", "financial", "voting policy", "factsheet")):
-                            continue
-                        clean_title = re.sub(r"[\r\n\t]+", " ", t).strip()
-                        clean_title = clean_title.encode("ascii", errors="ignore").decode("ascii").strip()
-                        extracted.append(
-                            AddendumDocument(
-                                amc_id=self.amc_id,
-                                amc_name=self.amc_name,
-                                doc_title=clean_title or "Notice cum Addendum",
-                                doc_date=extract_date_string(f"{clean_title} {u}"),
-                                pdf_url=full_url,
-                                source_page_url=self.target_url,
-                                discovery_method="api",
-                            )
+                    if any(np in t.lower() for np in self.NOISE_PATTERNS):
+                        continue
+                    clean_title = re.sub(r"[\r\n\t]+", " ", t).strip()
+                    clean_title = clean_title.encode("ascii", errors="ignore").decode("ascii").strip()
+                    dt_str = extract_date_string(clean_title) or extract_date_string(pub) or extract_date_string(u)
+                    extracted.append(
+                        AddendumDocument(
+                            amc_id=self.amc_id,
+                            amc_name=self.amc_name,
+                            doc_title=clean_title or "Notice cum Addendum",
+                            doc_date=dt_str,
+                            pdf_url=full_url,
+                            source_page_url=self.target_url,
+                            discovery_method="api",
+                            source_section="addendums_and_notices",
                         )
-                        seen.add(full_url)
-        except Exception:
-            pass
+                    )
+                    seen.add(full_url)
+            except Exception:
+                continue
 
         if extracted:
             return extracted
@@ -535,9 +549,16 @@ class _SSRHttpBasePage(BaseAMCPage):
                     title = (a.get("title") or "").strip()
                     aria = (a.get("aria-label") or "").strip()
                     dl = (a.get("download") or "").strip()
-                    parent_text = " ".join(a.xpath("parent::*//text()")).strip()[:300]
+                    parent_el = a.getparent()
+                    parent_text = ""
+                    if parent_el is not None and len(parent_el.xpath('.//a[contains(translate(@href,"PDF","pdf"),".pdf")]')) <= 2:
+                        parent_text = " ".join(parent_el.xpath(".//text()")).strip()[:300]
                     anc = a.xpath("ancestor::tr | ancestor::li | ancestor::article")
-                    row_text = " ".join(anc[0].xpath(".//text()")).strip()[:400] if anc else ""
+                    row_text = ""
+                    if anc:
+                        closest = anc[-1]
+                        if len(closest.xpath('.//a[contains(translate(@href,"PDF","pdf"),".pdf")]')) <= 2:
+                            row_text = " ".join(closest.xpath(".//text()")).strip()[:400]
                     raw_links.append({
                         "href": href,
                         "text": text,
@@ -643,9 +664,16 @@ class HDFCPage(_SSRHttpBasePage):
                     if not href or href.startswith("#") or href.lower().startswith("javascript:"):
                         continue
                     text = " ".join(a.xpath(".//text()")).strip()
-                    parent_text = " ".join(a.xpath("parent::*//text()")).strip()[:300]
+                    parent_el = a.getparent()
+                    parent_text = ""
+                    if parent_el is not None and len(parent_el.xpath('.//a[contains(translate(@href,"PDF","pdf"),".pdf")]')) <= 2:
+                        parent_text = " ".join(parent_el.xpath(".//text()")).strip()[:300]
                     anc = a.xpath("ancestor::tr | ancestor::li | ancestor::article")
-                    row_text = " ".join(anc[0].xpath(".//text()")).strip()[:400] if anc else ""
+                    row_text = ""
+                    if anc:
+                        closest = anc[-1]
+                        if len(closest.xpath('.//a[contains(translate(@href,"PDF","pdf"),".pdf")]')) <= 2:
+                            row_text = " ".join(closest.xpath(".//text()")).strip()[:400]
                     raw_links.append({
                         "href": href,
                         "text": text,

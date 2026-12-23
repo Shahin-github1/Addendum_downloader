@@ -725,7 +725,11 @@ class AMCAddendumGUI(tk.Tk):
     # Running main.py & Streaming Logs
     # ------------------------------------------------------------------
     def _build_command(self) -> List[str]:
-        cmd = [sys.executable, "-u", os.path.join(self.app_root, "main.py")]
+        if getattr(sys, "frozen", False):
+            # When packaged as an .exe, re-invoke self in headless CLI mode
+            cmd = [sys.executable, "--run-cli"]
+        else:
+            cmd = [sys.executable, "-u", os.path.join(self.app_root, "main.py")]
         mode = self._selected_stop_mode_key()
         cmd.extend(["--stop-mode", mode])
 
@@ -852,6 +856,52 @@ class AMCAddendumGUI(tk.Tk):
         self.destroy()
 
 
+def _run_cli_subprocess_mode(argv: List[str]) -> int:
+    """Allows the packaged .exe to run the CLI downloader without opening a second GUI."""
+    import argparse
+    import main as cli_main
+
+    if sys.platform == "win32":
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+            sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--amc", type=str, default=None)
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--stop-mode", type=str, default="count", choices=VALID_STOP_MODES)
+    parser.add_argument("--days", type=int, default=None)
+    parser.add_argument("--from-date", type=str, default=None)
+    parser.add_argument("--max-per-amc", type=int, default=None)
+    parser.add_argument("--strict-date", action="store_true")
+    parser.add_argument("--stop-after-existing", type=int, default=0)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--no-screenshots", action="store_true")
+    args = parser.parse_args(argv)
+
+    cli_main.run_daily_download(
+        amc_filter=args.amc,
+        limit=args.limit,
+        stop_mode=args.stop_mode,
+        from_date_str=args.from_date,
+        days=args.days,
+        max_per_amc=args.max_per_amc,
+        strict_date=args.strict_date,
+        stop_after_existing=args.stop_after_existing,
+        dry_run=args.dry_run,
+        force=args.force,
+        headless=not args.headed,
+        screenshots=not args.no_screenshots,
+    )
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--run-cli":
+        sys.exit(_run_cli_subprocess_mode(sys.argv[2:]))
     app = AMCAddendumGUI()
     app.mainloop()

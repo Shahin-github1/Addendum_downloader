@@ -691,3 +691,71 @@ class HDFCPage(_SSRHttpBasePage):
         except Exception:
             pass
         return super()._extract_impl(from_date=from_date)
+
+
+class LakshyaMutualFundPage(BaseAMCPage):
+    """Lakshya Mutual Fund — Official JSON API (/api/ext/disclosures/addendums-and-notices/list)."""
+
+    LIST_API = "https://lakshyafunds.com/api/ext/disclosures/addendums-and-notices/list"
+    DOWNLOAD_API = "https://lakshyafunds.com/api/ext/disclosures/addendums-and-notices/download"
+
+    def _extract_impl(self, from_date: Optional[datetime.date] = None) -> List[AddendumDocument]:
+        if not self.filter_rule.is_section_enabled("Addendums"):
+            return []
+        try:
+            resp = requests.get(
+                self.LIST_API,
+                headers={"User-Agent": DEFAULT_USER_AGENT, "Referer": self.target_url},
+                verify=False,
+                timeout=20,
+            )
+            self.last_http_status = resp.status_code
+            if resp.status_code == 200:
+                payload = resp.json()
+                items = payload.get("data") or []
+                if isinstance(items, list) and items:
+                    # API returns oldest-first; sort newest-first by uploaded_at ISO timestamp
+                    items_sorted = sorted(
+                        items,
+                        key=lambda x: str(x.get("uploaded_at") or ""),
+                        reverse=True,
+                    )
+                    extracted: List[AddendumDocument] = []
+                    seen: Set[str] = set()
+                    for item in items_sorted:
+                        doc_id = (item.get("document_id") or "").strip()
+                        if not doc_id:
+                            continue
+                        pdf_url = f"{self.DOWNLOAD_API}?document_id={urllib.parse.quote(doc_id)}"
+                        if pdf_url in seen:
+                            continue
+                        orig_name = (item.get("original_file_name") or "").strip()
+                        remarks = re.sub(r"\s+", " ", (item.get("remarks") or "").strip())
+                        title = f"{orig_name} - {remarks}" if (orig_name and remarks) else (remarks or orig_name or "Addendum")
+                        uploaded_at = str(item.get("uploaded_at") or "").strip()
+                        doc_date = ""
+                        if len(uploaded_at) >= 10:
+                            try:
+                                dt = datetime.date.fromisoformat(uploaded_at[:10])
+                                doc_date = dt.strftime("%d-%b-%Y")
+                            except Exception:
+                                doc_date = extract_date_string(uploaded_at)
+                        extracted.append(
+                            AddendumDocument(
+                                amc_id=self.amc_id,
+                                amc_name=self.amc_name,
+                                doc_title=title,
+                                pdf_url=pdf_url,
+                                doc_date=doc_date,
+                                source_section="Addendums",
+                                source_page_url=self.target_url,
+                                discovery_method="api",
+                                suggested_filename=orig_name,
+                            )
+                        )
+                        seen.add(pdf_url)
+                    if extracted:
+                        return extracted
+        except Exception:
+            pass
+        return super()._extract_impl(from_date=from_date)

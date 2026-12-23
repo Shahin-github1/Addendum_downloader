@@ -349,3 +349,50 @@ def sort_documents_newest_first(
             annotated.append((1, 0, base_idx, doc))
     annotated.sort(key=lambda item: (item[0], item[1], item[2]))
     return [item[3] for item in annotated]
+
+
+def order_documents_balanced_by_section(
+    docs: List[AddendumDocument],
+    min_dated_ratio: float = 0.5,
+) -> Tuple[List[AddendumDocument], str]:
+    """
+    Orders documents Latest -> Oldest **fairly across every active tab/section**
+    so a per-AMC cap (e.g. 30 PDFs) never starves the Notice tab (or any second tab).
+
+    - Single section  : standard sort_documents_newest_first().
+    - Multiple sections: sorts each section independently Latest -> Oldest, then
+      interleaves round-robin ([tab1_#1, tab2_#1, tab1_#2, tab2_#2, ...]).
+      * With cap=30 and 2 full tabs -> exact 15 newest from Tab 1 + 15 newest from Tab 2.
+      * If Tab 1 only has 4 docs    -> all 4 from Tab 1 + 26 newest from Tab 2 (no wasted slots).
+
+    Returns (ordered_docs, order_summary_str).
+    """
+    if not docs:
+        return [], "unknown"
+
+    groups: dict = {}
+    for doc in docs:
+        sec = (doc.source_section or "default").strip()
+        groups.setdefault(sec, []).append(doc)
+
+    if len(groups) <= 1:
+        direction = detect_order_direction(docs)
+        return sort_documents_newest_first(docs, min_dated_ratio=min_dated_ratio), direction
+
+    ordered_groups: List[List[AddendumDocument]] = []
+    directions = []
+    for sec, sec_docs in groups.items():
+        d_dir = detect_order_direction(sec_docs)
+        directions.append(f"{sec}:{d_dir}")
+        ordered_groups.append(sort_documents_newest_first(sec_docs, min_dated_ratio=min_dated_ratio))
+
+    # Round-robin interleave across all sections
+    interleaved: List[AddendumDocument] = []
+    max_len = max(len(g) for g in ordered_groups)
+    for idx in range(max_len):
+        for g in ordered_groups:
+            if idx < len(g):
+                interleaved.append(g[idx])
+
+    summary = f"balanced({len(ordered_groups)} tabs: " + ", ".join(directions) + ")"
+    return interleaved, summary

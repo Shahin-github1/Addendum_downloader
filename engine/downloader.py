@@ -59,7 +59,7 @@ class PDFDownloader:
                 else:
                     m = re.search(r'filename\s*=\s*"?([^";]+)"?', cd, re.I)
                     if m:
-                        raw_name = m.group(1).strip()
+                        raw_name = urllib.parse.unquote(m.group(1).strip())
 
         # 2. Extract from URL path
         if not raw_name:

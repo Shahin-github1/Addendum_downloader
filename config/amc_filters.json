@@ -109,6 +109,54 @@
       "include_notices": true,
       "exclude_title_keywords": ["MF Utility"],
       "note": "Example exclusion: skips generic 'MF Utility' links if not needed."
+    },
+    "angelone": {
+      "enabled_sections": ["Addendums", "Notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": ["AGM", "Half-Yearly Portfolio", "Annual Report", "Unaudited Results"],
+      "note": "Scoped to #tabpanel-tab5 ('Notices & Addendums'). Move 'Notices' to disabled_sections to keep only Addendums."
+    },
+    "bajaj": {
+      "enabled_sections": ["Notice & Addendums"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Scoped strictly to the 'Notice & Addendums' panel (data-section-id 1745)."
+    },
+    "ask": {
+      "enabled_sections": ["Addendum", "Notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Click 'Notices & Addendum' tab (#notices). Move 'Notices' to disabled_sections to keep only Addendums."
+    },
+    "carnelian": {
+      "enabled_sections": ["Addendum"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Scoped strictly to the 'Addendum' section on /statutory-disclosures (excludes Policies, Monthly Reports, Portfolio Disclosures)."
+    },
+    "lakshya": {
+      "enabled_sections": ["Addendums"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Uses official /api/ext/disclosures/addendums-and-notices/list endpoint sorted newest-first by uploaded_at."
+    },
+    "monarch": {
+      "enabled_sections": ["Addendum", "Notices"],
+      "disabled_sections": [],
+      "include_addendums": true,
+      "include_notices": true,
+      "exclude_title_keywords": [],
+      "note": "Reads both /forms-downloads/statutory/addendum and /forms-downloads/statutory/notices (fixed from Excel's /policies link). Move 'Notices' to disabled_sections to skip AGM/EGM/financial notices."
     }
   }
 }

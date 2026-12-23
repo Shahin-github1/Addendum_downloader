@@ -42,6 +42,7 @@ class AMCExtractor:
         self,
         amc: Dict[str, Any],
         from_date: Optional[datetime.date] = None,
+        screenshot_dir: Optional[str] = None,
     ) -> ExtractionResult:
         """Executes the AMC's Page Object and returns a rich ExtractionResult."""
         config = amc if isinstance(amc, AMCConfig) else AMCConfig.from_dict(amc)
@@ -50,6 +51,7 @@ class AMCExtractor:
             context=self.browser_manager.context,
             config=config,
             filter_rule=rule,
+            screenshot_dir=screenshot_dir,
         )
         return page_obj.extract(from_date=from_date)
 

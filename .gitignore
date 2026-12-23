@@ -1,6 +1,7 @@
 # Data and downloads
 downloads/
 data/
+logs/
 *.db
 *.xlsx
 *.log

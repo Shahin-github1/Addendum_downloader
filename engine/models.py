@@ -65,6 +65,8 @@ class ExtractionResult:
     elapsed_sec: float = 0.0
     http_status: Optional[int] = None
     error: Optional[str] = None
+    screenshot_path: str = ""
+    active_tab_or_section: str = ""
 
     @property
     def count(self) -> int:
@@ -84,6 +86,8 @@ class ExtractionResult:
             "sample_title": self.documents[0].doc_title[:80] if self.documents else "",
             "sample_date": self.documents[0].doc_date if self.documents else "",
             "sample_url": self.documents[0].pdf_url if self.documents else "",
+            "screenshot_path": self.screenshot_path,
+            "active_tab_or_section": self.active_tab_or_section,
             "error": self.error,
         }
 

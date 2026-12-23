@@ -108,10 +108,12 @@ class BaseAMCPage:
         context: BrowserContext,
         config: AMCConfig,
         filter_rule: Optional[AMCFilterRule] = None,
+        screenshot_dir: Optional[str] = None,
     ):
         self.context = context
         self.config = config
         self.filter_rule = filter_rule or AMCFilterRule()
+        self.screenshot_dir = screenshot_dir
         self.amc_id = config.id
         self.amc_name = config.name
         self.target_url = format_url_placeholders(config.url)
@@ -120,6 +122,7 @@ class BaseAMCPage:
         self.final_url: str = self.target_url
         self._captured_json_urls: List[str] = []
         self.filtered_by_config_count: int = 0
+        self.last_screenshot_path: str = ""
 
     # ------------------------------------------------------------------
     # Public Entry Point
@@ -146,6 +149,14 @@ class BaseAMCPage:
                     filtered_out += 1
             self.filtered_by_config_count = filtered_out
             docs = kept_docs
+
+            # Determine active tab / section label for audit visibility
+            sections = sorted({d.source_section for d in docs if d.source_section})
+            active_section = ", ".join(sections) if sections else self._infer_section_label()
+
+            # Capture visual verification screenshot of the page/tab we extracted from
+            screenshot_path = self.capture_screenshot()
+
             elapsed = time.time() - t0
 
             if docs:
@@ -158,6 +169,8 @@ class BaseAMCPage:
                     method=self.__class__.__name__,
                     http_status=self.last_http_status,
                     elapsed_sec=elapsed,
+                    screenshot_path=screenshot_path,
+                    active_tab_or_section=active_section,
                 )
 
             # Check if blocked when zero documents were found
@@ -174,6 +187,8 @@ class BaseAMCPage:
                         http_status=self.last_http_status,
                         message=reason,
                         elapsed_sec=elapsed,
+                        screenshot_path=screenshot_path,
+                        active_tab_or_section=active_section,
                     )
 
             return ExtractionResult(
@@ -186,8 +201,11 @@ class BaseAMCPage:
                 http_status=self.last_http_status,
                 message="Page loaded cleanly but 0 matching addendums found.",
                 elapsed_sec=elapsed,
+                screenshot_path=screenshot_path,
+                active_tab_or_section=active_section,
             )
         except Exception as exc:
+            screenshot_path = self.capture_screenshot()
             elapsed = time.time() - t0
             return ExtractionResult(
                 amc_id=self.amc_id,
@@ -200,6 +218,8 @@ class BaseAMCPage:
                 message=str(exc),
                 error=str(exc),
                 elapsed_sec=elapsed,
+                screenshot_path=screenshot_path,
+                active_tab_or_section=self._infer_section_label(),
             )
         finally:
             self.close_page()
@@ -223,6 +243,47 @@ class BaseAMCPage:
             self.expand_addendum_sections()
             docs = self.extract_links_from_dom(from_page_url=page.url)
         return docs
+
+    def _infer_section_label(self) -> str:
+        """Human-readable label for the page/tab scraped when no explicit section was set."""
+        parsed = urllib.parse.urlsplit(self.final_url or self.target_url)
+        tail = parsed.path.rstrip("/").split("/")[-1] or "/"
+        if parsed.fragment:
+            tail = f"{tail}#{parsed.fragment}"
+        return tail[:80]
+
+    def capture_screenshot(self) -> str:
+        """
+        Captures a verification PNG screenshot of the exact page/tab used for extraction.
+        For API-only / SSR-HTTP AMCs where Playwright did not visit the UI yet, briefly
+        opens target_url in Playwright to take a screenshot of the source page.
+        """
+        if not self.screenshot_dir:
+            return ""
+        try:
+            import os
+            os.makedirs(self.screenshot_dir, exist_ok=True)
+            fname = f"{self.config.priority:02d}_{self.amc_id}.png"
+            out_path = os.path.join(self.screenshot_dir, fname)
+
+            need_nav = (
+                self.page is None
+                or self.page.is_closed()
+                or not (self.page.url or "").startswith("http")
+            )
+            page = self.open_page()
+            if need_nav:
+                try:
+                    page.goto(self.target_url, wait_until="domcontentloaded", timeout=15000)
+                    page.wait_for_timeout(2000)
+                except Exception:
+                    pass
+
+            page.screenshot(path=out_path, full_page=False, timeout=12000)
+            self.last_screenshot_path = out_path
+            return out_path
+        except Exception:
+            return ""
 
     # ------------------------------------------------------------------
     # Page Lifecycle & Navigation

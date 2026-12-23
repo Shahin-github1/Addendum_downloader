@@ -348,5 +348,33 @@
     "url": "https://www.zerodhafundhouse.com/resources/addendums-and-notices/",
     "enabled": true,
     "priority": 50
+  },
+  {
+    "id": "ask",
+    "name": "ASK Mutual Fund",
+    "url": "https://www.askmutualfund.com/#/downloads",
+    "enabled": true,
+    "priority": 51
+  },
+  {
+    "id": "carnelian",
+    "name": "Carnelian Mutual Fund",
+    "url": "https://carnelianmf.com/statutory-disclosures",
+    "enabled": true,
+    "priority": 52
+  },
+  {
+    "id": "lakshya",
+    "name": "Lakshya Mutual Fund",
+    "url": "https://lakshyafunds.com/compliance?tab=addendums",
+    "enabled": true,
+    "priority": 53
+  },
+  {
+    "id": "monarch",
+    "name": "Monarch Mutual Fund",
+    "url": "https://www.monarchamc.in/forms-downloads/statutory/addendum",
+    "enabled": true,
+    "priority": 54
   }
 ]

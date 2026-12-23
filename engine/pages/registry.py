@@ -22,6 +22,7 @@ from .api_pages import (
     UTIMutualFundPage,
     EdelweissPage,
     HDFCPage,
+    LakshyaMutualFundPage,
 )
 from .interactive_pages import (
     WealthCompanyPage,
@@ -31,6 +32,14 @@ from .interactive_pages import (
     ITIMutualFundPage,
     BandhanMutualFundPage,
     TaurusMutualFundPage,
+    BajajFinservPage,
+    AngelOnePage,
+    FranklinTempletonPage,
+    JMFinancialPage,
+    MiraeAssetPage,
+    ASKMutualFundPage,
+    CarnelianMutualFundPage,
+    MonarchMutualFundPage,
 )
 
 
@@ -55,6 +64,16 @@ PAGE_OBJECT_MAP: Dict[str, Type[BaseAMCPage]] = {
     "bandhan": BandhanMutualFundPage,
     "uti": UTIMutualFundPage,
     "taurus": TaurusMutualFundPage,
+    "bajaj": BajajFinservPage,
+    "angelone": AngelOnePage,
+    "franklin_templeton": FranklinTempletonPage,
+    "jm_financial": JMFinancialPage,
+    "mirae_asset": MiraeAssetPage,
+    # Newly added AMCs from Addendum Log.xlsx (LINKS tab)
+    "lakshya": LakshyaMutualFundPage,
+    "ask": ASKMutualFundPage,
+    "carnelian": CarnelianMutualFundPage,
+    "monarch": MonarchMutualFundPage,
 }
 
 
@@ -71,6 +90,12 @@ class PageRegistry:
         context: BrowserContext,
         config: AMCConfig,
         filter_rule: Optional[AMCFilterRule] = None,
+        screenshot_dir: Optional[str] = None,
     ) -> BaseAMCPage:
         page_cls = cls.get_page_class(config.id)
-        return page_cls(context=context, config=config, filter_rule=filter_rule)
+        return page_cls(
+            context=context,
+            config=config,
+            filter_rule=filter_rule,
+            screenshot_dir=screenshot_dir,
+        )

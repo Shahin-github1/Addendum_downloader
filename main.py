@@ -3,6 +3,7 @@ import sys
 import json
 import argparse
 import datetime
+from collections import Counter
 
 # Ensure Windows terminal can print safely
 if sys.platform == 'win32':
@@ -17,13 +18,14 @@ from engine.excel_tracker import ExcelTracker
 from engine.downloader import PDFDownloader
 from engine.excel_reporter import ExcelReporter
 from engine.extractor import AMCExtractor
+from engine.filter_config import classify_document_category
+from engine.run_logger import RunLogger
 from engine.stopping_policy import (
     StoppingPolicy,
     VALID_STOP_MODES,
     ACTION_SKIP_OLDER,
     ACTION_SKIP_UNDATED,
-    detect_order_direction,
-    sort_documents_newest_first,
+    order_documents_balanced_by_section,
 )
 
 
@@ -105,10 +107,13 @@ def run_daily_download(
     dry_run: bool = False,
     force: bool = False,
     headless: bool = True,
+    screenshots: bool = True,
 ):
     today = datetime.date.today()
     today_str = today.strftime("%Y-%m-%d")
     day_folder = get_day_folder_name(today)
+    day_folder_abs = os.path.join(get_app_root(), "downloads", day_folder)
+    screenshot_dir = os.path.join(day_folder_abs, "screenshots") if screenshots else None
 
     policy = StoppingPolicy.build(
         stop_mode=stop_mode,
@@ -120,16 +125,22 @@ def run_daily_download(
         today=today,
     )
 
+    logger = RunLogger()
+
     print("=" * 75)
     print("   Automated Indian AMC Addendum Downloader (Playwright + POM)")
     print("=" * 75)
     print(f"[*] Execution Date    : {today.strftime('%d-%B-%Y')}")
     print(f"[*] Target Day Folder : downloads/{day_folder}/")
+    if screenshots:
+        print(f"[*] Screenshots Folder: downloads/{day_folder}/screenshots/")
     print(f"[*] Master Tracker    : data/addendum_master_tracker.xlsx")
+    print(f"[*] Run Log File      : {os.path.relpath(logger.log_path, get_app_root())}")
     print(f"[*] Browser Mode      : {'HEADLESS' if headless else 'HEADED (Visible)'}")
     print(f"[*] Run Mode          : {'DRY RUN (Preview Only)' if dry_run else 'LIVE DOWNLOAD'}")
     for line in policy.describe():
         print(f"[*] {line}")
+        logger.info(line)
 
     catalog = load_catalog()
     if amc_filter:
@@ -139,12 +150,15 @@ def run_daily_download(
         ]
         if not catalog:
             print(f"[!] No AMC found matching filter: '{amc_filter}'")
+            logger.warn(f"No AMC found matching filter: '{amc_filter}'")
+            logger.close()
             return
 
     if limit:
         catalog = catalog[:limit]
 
     print(f"[*] Loaded {len(catalog)} AMC(s) to process.\n")
+    logger.info(f"Loaded {len(catalog)} AMC(s) to process.")
 
     tracker = ExcelTracker()
     downloader = PDFDownloader()
@@ -165,8 +179,7 @@ def run_daily_download(
         "download_errors": 0,
         "stop_policy": policy.mode,
     }
-    blocked_amcs = []
-    review_amcs = []
+    audit_rows = []
 
     try:
         for idx, amc in enumerate(catalog, start=1):
@@ -174,42 +187,115 @@ def run_daily_download(
             amc_name = amc["name"]
 
             print(f"[{idx:02d}/{len(catalog)}] {amc_name} ...", end=" ", flush=True)
+            logger.info(f"--- [{idx:02d}/{len(catalog)}] {amc_name} ({amc['url']}) ---")
 
-            result = extractor.extract_result(amc, from_date=policy.cutoff_date)
+            result = extractor.extract_result(
+                amc,
+                from_date=policy.cutoff_date,
+                screenshot_dir=screenshot_dir,
+            )
 
             if result.status == "BLOCKED_WAF_OR_CAPTCHA":
                 print(f"[BLOCKED: {result.message}]")
                 stats["amcs_blocked"] += 1
-                blocked_amcs.append((amc_name, result.message))
+                logger.record_issue(
+                    amc_id=amc_id,
+                    amc_name=amc_name,
+                    issue_type="BLOCKED_WAF_OR_CAPTCHA",
+                    stage="extract",
+                    message=result.message,
+                    url=result.url,
+                )
+                audit_rows.append({
+                    "name": amc_name,
+                    "status": result.status,
+                    "method": result.method,
+                    "url": result.url,
+                    "active_tab_or_section": result.active_tab_or_section,
+                    "raw_order": "",
+                    "total_found": 0,
+                    "new_saved": 0,
+                    "up_to_date": 0,
+                    "screenshot_path": result.screenshot_path,
+                    "notes": result.message,
+                })
                 continue
 
             if result.status == "ERROR":
                 print(f"[ERROR: {result.error}]")
                 stats["amcs_error"] += 1
+                logger.record_issue(
+                    amc_id=amc_id,
+                    amc_name=amc_name,
+                    issue_type="EXTRACT_ERROR",
+                    stage="extract",
+                    message=result.error or result.message,
+                    url=result.url,
+                )
+                audit_rows.append({
+                    "name": amc_name,
+                    "status": result.status,
+                    "method": result.method,
+                    "url": result.url,
+                    "active_tab_or_section": result.active_tab_or_section,
+                    "raw_order": "",
+                    "total_found": 0,
+                    "new_saved": 0,
+                    "up_to_date": 0,
+                    "screenshot_path": result.screenshot_path,
+                    "notes": result.error or result.message,
+                })
                 continue
 
             if not result.documents:
-                print(f"[0 addendums found - {result.message or result.status}]")
+                msg = result.message or result.status
+                print(f"[0 addendums found - {msg}]")
                 stats["amcs_zero"] += 1
-                review_amcs.append((amc_name, result.message))
+                logger.record_issue(
+                    amc_id=amc_id,
+                    amc_name=amc_name,
+                    issue_type="ZERO_FOUND",
+                    stage="extract",
+                    message=msg,
+                    url=result.url,
+                )
+                audit_rows.append({
+                    "name": amc_name,
+                    "status": result.status,
+                    "method": result.method,
+                    "url": result.url,
+                    "active_tab_or_section": result.active_tab_or_section,
+                    "raw_order": "",
+                    "total_found": 0,
+                    "new_saved": 0,
+                    "up_to_date": 0,
+                    "screenshot_path": result.screenshot_path,
+                    "notes": msg,
+                })
                 continue
 
-            # Always process from LATEST -> OLDEST (auto-flips oldest-first websites!)
-            raw_order = detect_order_direction(result.documents)
-            ordered_docs = sort_documents_newest_first(result.documents)
+            # Always process Latest -> Oldest, balanced round-robin across multiple tabs/sections
+            # so a cap (e.g. 30) splits fairly (15 Addendums + 15 Notices) instead of starving any tab!
+            ordered_docs, raw_order = order_documents_balanced_by_section(result.documents)
+
+            cats = Counter(
+                d.doc_category or classify_document_category(d.doc_title, d.pdf_url)
+                for d in ordered_docs
+            )
 
             stats["amcs_ok"] += 1
             new_for_amc = 0
             skipped_for_amc = 0
             older_for_amc = 0
             undated_for_amc = 0
+            failed_for_amc = 0
             consecutive_existing = 0
+            consecutive_failures = 0
             stop_reason = ""
 
             tracker.begin_batch()
             try:
                 for doc in ordered_docs:
-                    # 1. Hard per-AMC cap (after newest-first sort)
                     if policy.should_stop_for_cap(new_for_amc):
                         stop_reason = f"cap={policy.max_per_amc} reached"
                         stats["stopped_by_cap"] += 1
@@ -219,7 +305,6 @@ def run_daily_download(
                     title = doc.doc_title
                     date = doc.doc_date
 
-                    # 2. Date-window / strict-date stopping check
                     date_action = policy.check_date(date)
                     if date_action == ACTION_SKIP_OLDER:
                         stats["filtered_by_date"] += 1
@@ -230,7 +315,6 @@ def run_daily_download(
                         undated_for_amc += 1
                         continue
 
-                    # 3. Original filename extraction & deduplication
                     expected_orig_name = doc.suggested_filename or downloader.extract_original_filename(
                         pdf_url, fallback_title=title
                     )
@@ -247,11 +331,11 @@ def run_daily_download(
 
                     if dry_run:
                         print(f"\n      + [NEW] {expected_orig_name} ({date or 'undated'})")
+                        logger.info(f"DRY-RUN NEW: {amc_name} | {expected_orig_name} ({date or 'undated'})")
                         new_for_amc += 1
                         stats["new_downloads"] += 1
                         continue
 
-                    # 4. Download PDF preserving exact original server filename
                     res = downloader.download_file(
                         pdf_url=pdf_url,
                         amc_name=amc_name,
@@ -278,23 +362,63 @@ def run_daily_download(
                         )
                         new_for_amc += 1
                         stats["new_downloads"] += 1
+                        consecutive_failures = 0
+                        logger.info(f"SAVED: {amc_name} | {res['file_name']} ({res['file_size_kb']} KB)")
                         print(f"\n      + [SAVED] {res['file_name']} ({res['file_size_kb']} KB)")
                     else:
-                        print(f"\n      x [FAILED] {title[:50]}: {res['error']}")
+                        failed_for_amc += 1
+                        consecutive_failures += 1
                         stats["download_errors"] += 1
+                        logger.record_issue(
+                            amc_id=amc_id,
+                            amc_name=amc_name,
+                            issue_type="DOWNLOAD_FAILED",
+                            stage="download",
+                            message=res["error"],
+                            url=pdf_url,
+                            doc_title=title,
+                        )
+                        print(f"\n      x [FAILED] {title[:50]}: {res['error']}")
+                        if consecutive_failures >= 3:
+                            stop_reason = f"circuit-breaker after {consecutive_failures} consecutive failures"
+                            logger.warn(f"{amc_name}: {stop_reason}")
+                            break
             finally:
                 tracker.flush()
 
             extras = []
             if raw_order in ("ascending", "ascending_groups"):
                 extras.append(f"auto-reordered {raw_order} site")
+            elif raw_order.startswith("balanced("):
+                extras.append(raw_order)
             if older_for_amc:
                 extras.append(f"{older_for_amc} older skipped")
             if undated_for_amc:
                 extras.append(f"{undated_for_amc} undated skipped")
+            if failed_for_amc:
+                extras.append(f"{failed_for_amc} failed")
             if stop_reason:
                 extras.append(stop_reason)
             extra_txt = f", {', '.join(extras)}" if extras else ""
+
+            audit_rows.append({
+                "name": amc_name,
+                "status": result.status,
+                "method": result.method,
+                "url": result.url,
+                "active_tab_or_section": result.active_tab_or_section,
+                "raw_order": raw_order,
+                "total_found": result.count,
+                "add_count": cats.get("Addendum", 0),
+                "nca_count": cats.get("Notice-cum-Addendum", 0),
+                "notice_count": cats.get("Notice", 0),
+                "corr_count": cats.get("Corrigendum", 0),
+                "other_count": cats.get("Other", 0),
+                "new_saved": new_for_amc,
+                "up_to_date": skipped_for_amc,
+                "screenshot_path": result.screenshot_path,
+                "notes": "; ".join(extras) if extras else "OK",
+            })
 
             if new_for_amc > 0:
                 print(f"Done [{result.method}] -> {new_for_amc} new, {skipped_for_amc} already up to date{extra_txt}.")
@@ -304,28 +428,30 @@ def run_daily_download(
     finally:
         extractor.close()
 
-    # Generate Daily Excel Summary Report
+    # Always generate the Daily Excel Report (even if 0 new downloads, so Audit & Errors sheets are always available!)
     print("\n" + "=" * 75)
-    print("Generating Daily Excel Summary Report...")
+    print("Generating Daily Excel Summary Report (Addendums + Audit/Tabs + Errors)...")
     all_today_records = tracker.get_downloads_for_date(today_str)
-    if all_today_records:
-        report_records = [
-            {
-                "amc_name": r["amc_name"],
-                "doc_title": r["doc_title"],
-                "doc_date": r["doc_date"],
-                "pdf_url": r["pdf_url"],
-                "local_filename": r["local_filename"],
-                "file_size_kb": r["file_size_kb"],
-                "download_date": r["created_at"],
-                "status": r.get("status", "Downloaded"),
-            }
-            for r in all_today_records
-        ]
-        excel_path = reporter.generate_report(day_folder, report_records)
-        print(f"[OK] Daily Excel Report Created: {excel_path}")
-    else:
-        print("[*] No new downloads today; all addendums are up to date.")
+    report_records = [
+        {
+            "amc_name": r["amc_name"],
+            "doc_title": r["doc_title"],
+            "doc_date": r["doc_date"],
+            "pdf_url": r["pdf_url"],
+            "local_filename": r["local_filename"],
+            "file_size_kb": r["file_size_kb"],
+            "download_date": r["created_at"],
+            "status": r.get("status", "Downloaded"),
+        }
+        for r in all_today_records
+    ]
+    excel_path = reporter.generate_report(
+        day_folder,
+        report_records,
+        audit_rows=audit_rows,
+        issues=logger.issues,
+    )
+    print(f"[OK] Daily Excel Report Created: {excel_path}")
 
     # Record run in Master Excel Tracker
     tracker.record_run(
@@ -337,6 +463,8 @@ def run_daily_download(
         summary_json=json.dumps(stats),
     )
 
+    logger.close()
+
     print("-" * 75)
     print("EXECUTION SUMMARY:")
     print(f"  • AMCs Processed       : {stats['total_amcs']}")
@@ -344,27 +472,32 @@ def run_daily_download(
     print(f"  • AMCs Blocked (WAF)   : {stats['amcs_blocked']}")
     print(f"  • AMCs Zero Found      : {stats['amcs_zero']}")
     print(f"  • AMCs Error           : {stats['amcs_error']}")
-    print(f"  • Stopping Mode        : {policy.mode}")
+    print(f"  • Stopping Mode        : {policy.mode} (max/AMC={policy.max_per_amc})")
     print(f"  • New Addendums Saved  : {stats['new_downloads']}")
     print(f"  • Already Up To Date   : {stats['already_downloaded']}")
     if stats["filtered_by_date"] > 0:
         print(f"  • Filtered by Cutoff   : {stats['filtered_by_date']} (older than cutoff)")
     if stats["filtered_undated"] > 0:
         print(f"  • Filtered (Undated)   : {stats['filtered_undated']} (strict-date mode)")
-    if stats["stopped_by_cap"] > 0:
-        print(f"  • AMCs Capped Early    : {stats['stopped_by_cap']} (max-per-amc={policy.max_per_amc})")
     if stats["download_errors"] > 0:
         print(f"  • Download Failures    : {stats['download_errors']}")
-    if blocked_amcs:
-        print("\n  Blocked by WAF/CAPTCHA (requires manual browser access):")
-        for nm, reason in blocked_amcs:
-            print(f"    - {nm}: {reason}")
-    if review_amcs:
-        print("\n  Returned 0 addendums:")
-        for nm, msg in review_amcs:
-            print(f"    - {nm}: {msg}")
-    print(f"\n  • Master Excel Tracker : data/addendum_master_tracker.xlsx")
-    print(f"  • Day Folder Location  : downloads/{day_folder}/")
+
+    if logger.issues:
+        print(f"\n  DETAILED ISSUES & ERRORS ({len(logger.issues)} total — also saved in Excel 'Errors & Issues' sheet):")
+        for idx_i, iss in enumerate(logger.issues[:25], start=1):
+            t_snip = f" [{iss['doc_title'][:35]}]" if iss.get("doc_title") else ""
+            print(f"    {idx_i:2d}. {iss['amc_name']} | {iss['issue_type']} ({iss['stage']}){t_snip}: {iss['message'][:95]}")
+        if len(logger.issues) > 25:
+            print(f"    ... and {len(logger.issues) - 25} more (see full log/Excel).")
+
+    print("\nWHERE TO VIEW RESULTS:")
+    print(f"  • Downloaded PDFs      : {day_folder_abs}")
+    if screenshots:
+        print(f"  • Page/Tab Screenshots : {screenshot_dir}")
+    print(f"  • Daily Excel Report   : {excel_path}")
+    print(f"  • Master Excel Tracker : {tracker.tracker_path}")
+    print(f"  • Detailed Run Log     : {logger.log_path}")
+    print(f"  • Error Details (JSON) : {logger.errors_json_path}")
     print("=" * 75)
 
 
@@ -404,6 +537,7 @@ if __name__ == '__main__':
     parser.add_argument("--dry-run", action="store_true", help="Preview new addendums without downloading")
     parser.add_argument("--force", action="store_true", help="Force re-download even if already in tracker")
     parser.add_argument("--headed", action="store_true", help="Run Playwright Chromium in visible (non-headless) mode")
+    parser.add_argument("--no-screenshots", action="store_true", help="Skip capturing verification screenshots")
     args = parser.parse_args()
 
     if args.import_folder:
@@ -421,4 +555,5 @@ if __name__ == '__main__':
             dry_run=args.dry_run,
             force=args.force,
             headless=not args.headed,
+            screenshots=not args.no_screenshots,
         )

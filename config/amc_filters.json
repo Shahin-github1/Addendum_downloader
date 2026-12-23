@@ -38,7 +38,7 @@
       "include_addendums": true,
       "include_notices": true,
       "exclude_title_keywords": [],
-      "note": "To ignore standalone IDCW notices, add 'IDCW Notice' to exclude_title_keywords or set include_notices to false."
+      "note": "All Notices and Addendums downloaded by default."
     },
     "pgim_india": {
       "enabled_sections": ["Addenda & Notices"],
@@ -46,7 +46,7 @@
       "include_addendums": true,
       "include_notices": true,
       "exclude_title_keywords": [],
-      "note": "To skip IDCW declarations, add 'Declaration of IDCW' to exclude_title_keywords."
+      "note": "All Addenda & Notices downloaded by default."
     },
     "bandhan": {
       "enabled_sections": ["addendum", "notices"],
@@ -70,7 +70,7 @@
       "include_addendums": true,
       "include_notices": true,
       "exclude_title_keywords": [],
-      "note": "To exclude IDCW declarations, add 'Declaration of IDCW' to exclude_title_keywords."
+      "note": "All Addendums & Notices downloaded by default."
     },
     "alphagrep": {
       "enabled_sections": ["addendum_notices"],
